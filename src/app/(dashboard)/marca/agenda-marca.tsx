@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
-import { CalendarClock, CloudRain, Globe, Loader2 } from "lucide-react"
+import { CalendarClock, CloudRain, Globe, Loader2, PartyPopper } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { cambiarLlaveAgenda, guardarHorarios, leerHorariosDeLaWeb } from "@/lib/cos/agenda-actions"
@@ -13,6 +13,7 @@ import type { Apertura } from "../../../../shared/cos/agenda"
 export type AgendaMarca = {
   auto: boolean
   climaHistorias: boolean
+  historiasFeriado: boolean
   horarios: Apertura | null
   propuesta: Apertura | null
   fuente: string | null
@@ -89,6 +90,18 @@ export function AgendaMarcaPanel({ brandName, agenda }: { brandName: string; age
             </p>
           </div>
           <Llave label="Historias de clima" on={agenda.climaHistorias} disabled={pending} onChange={(v) => run(() => cambiarLlaveAgenda("clima_historias", v), v ? "Historias de clima prendidas." : "Historias de clima apagadas.")} />
+        </section>
+
+        <section className="flex items-start gap-3">
+          <PartyPopper className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          <div className="flex-1">
+            <p className="font-semibold">Historias de feriado</p>
+            <p className="text-xs text-muted-foreground">
+              Antes de cada feriado en que la marca abre: «ya podés reservar», «último día para reservar» y «a último momento también te
+              esperamos». En Navidad y Año nuevo, solo el saludo. Llegan 4 días antes y salen solas. Apagada, la marca no recibe ninguna.
+            </p>
+          </div>
+          <Llave label="Historias de feriado" on={agenda.historiasFeriado} disabled={pending} onChange={(v) => run(() => cambiarLlaveAgenda("historias_feriado", v), v ? "Historias de feriado prendidas." : "Historias de feriado apagadas.")} />
         </section>
 
         <section className="flex flex-col gap-3">

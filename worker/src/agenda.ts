@@ -530,23 +530,35 @@ const replanificarMes: Handler = async (job, { db, log }) => {
 }
 
 // ── historias:auto · clima y feriado siempre aprobadas ──────────────────────
+type LlavesHistorias = { clima_historias?: boolean | null; historias_feriado?: boolean | null }
+
+/** ¿La marca tiene prendida la llave de este tipo de historia automática? Sin dato, no. */
+function llaveDeHistoria(campaign: string, marca: LlavesHistorias | null): boolean {
+  if (campaign.startsWith("feriado:")) return marca?.historias_feriado === true
+  if (campaign.startsWith("clima:")) return marca?.clima_historias === true
+  return false
+}
+
 /**
  * Las historias automáticas (clima, feriado) salen solas (Javier, 08-10-2026: "por ahora siempre
  * aprobadas"): cada hora, las pendientes con su pieza final lista y hora futura se aprueban en nombre
  * del aprobador configurado (cos_settings.aprobador_auto). Se apaga con historias_auto = false.
+ * La llave de cada marca (clima_historias / historias_feriado) manda también sobre lo ya armado:
+ * si se apagó, lo pendiente no sale solo (queda en Aprobaciones y, si nadie lo aprueba, se vence).
  */
 const aprobarHistoriasAutomaticas: Handler = async (_job, { db, log }) => {
   const { data: s } = await db.from("cos_settings").select("historias_auto, aprobador_auto").eq("id", true).single()
   if (!s?.historias_auto || !s.aprobador_auto) return
   const { data } = await db
     .from("cos_posts")
-    .select("id, campaign")
+    .select("id, campaign, cos_brands(clima_historias, historias_feriado)")
     .eq("status", "PENDING_APPROVAL")
     .or("campaign.like.clima:*,campaign.like.feriado:*")
     .not("render_qa", "is", null)
     .gte("scheduled_at", new Date(Date.now() + 5 * 60_000).toISOString())
   let n = 0
   for (const p of data ?? []) {
+    if (!llaveDeHistoria(p.campaign as string, p.cos_brands as unknown as LlavesHistorias | null)) continue
     const { error: e1 } = await db.from("cos_posts").update({ status: "APPROVED", approved_by: s.aprobador_auto, approved_at: new Date().toISOString() }).eq("id", p.id).eq("status", "PENDING_APPROVAL")
     if (e1) {
       log("historia automática: no se pudo aprobar", { post: p.id, error: e1.message })

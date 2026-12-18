@@ -32,7 +32,7 @@ export default async function MarcaPage() {
   const db = createAdminClient()
   const [{ data: rows, error }, { data: b }] = await Promise.all([
     db.from("cos_brand_interviews").select("module, messages, summary_md, status").eq("brand_id", brand.id),
-    db.from("cos_brands").select("brandbook_md, brandbook_status, brandbook_approved_at, datos_vigentes, datos_vigentes_at, agenda_auto, clima_historias, open_hours, open_hours_propuesta, open_hours_fuente, open_hours_at, musica_recomendada, musica_recomendada_at, reel_karaoke").eq("id", brand.id).single(),
+    db.from("cos_brands").select("brandbook_md, brandbook_status, brandbook_approved_at, datos_vigentes, datos_vigentes_at, agenda_auto, clima_historias, historias_feriado, open_hours, open_hours_propuesta, open_hours_fuente, open_hours_at, musica_recomendada, musica_recomendada_at, reel_karaoke").eq("id", brand.id).single(),
   ])
   if (error) throw new Error(`No se pudo cargar la entrevista: ${error.message}`)
 
@@ -115,6 +115,7 @@ export default async function MarcaPage() {
           agenda={{
             auto: !!b?.agenda_auto,
             climaHistorias: b?.clima_historias !== false,
+            historiasFeriado: b?.historias_feriado === true,
             horarios: normalizarApertura(b?.open_hours),
             propuesta: normalizarApertura(b?.open_hours_propuesta),
             fuente: b?.open_hours_fuente ?? null,

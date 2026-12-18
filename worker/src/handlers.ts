@@ -1256,6 +1256,8 @@ export async function placaDeMarca(db: SupabaseClient, queue: Queue, brand: { id
  * que abren ese día, dos historias seguidas (reservá con tiempo + "a último momento también te
  * esperamos"); el 25/12 y el 1/1, solo el saludo. Quedan en Aprobaciones YA PROGRAMADAS para ese
  * día. Lo que no se aprobó a tiempo se vence solo.
+ * Solo en las marcas con la llave prendida (cos_brands.historias_feriado, 0040): una tienda como
+ * Calado no saluda en Navidad ni anuncia reservas.
  */
 const holidayStories: Handler = async (_job, { db, queue, log }) => {
   const hoy = arDay(new Date())
@@ -1274,7 +1276,9 @@ const holidayStories: Handler = async (_job, { db, queue, log }) => {
   const { data: dias } = await db.from("cos_special_days").select("day, name").in("kind", ["feriado", "puente"]).gt("day", hoy).lte("day", hasta).order("day")
   if (!dias?.length) return
   const s = await settings(db)
-  const { data: marcas } = await db.from("cos_brands").select("id, slug, rules_json").eq("active", true)
+  const { data: marcas, error: errMarcas } = await db.from("cos_brands").select("id, slug, rules_json").eq("active", true).eq("historias_feriado", true)
+  // Si la consulta falla, que se vea (y se reintente) en vez de pasar como "ninguna marca".
+  if (errMarcas) throw new Error(`historias de feriado: marcas: ${errMarcas.message}`)
   for (const b of marcas ?? []) {
     const { data: ig } = await db.from("cos_social_accounts").select("id").eq("brand_id", b.id).eq("platform", "instagram").neq("status", "disabled").limit(1)
     if (!ig?.length) continue

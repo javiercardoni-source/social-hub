@@ -114,9 +114,24 @@ describe("ventana aprobada", () => {
     expect(await estado(db, id)).toEqual(antes)
   })
 
-  it("marca: agenda apagada y historias de clima prendidas por defecto", async () => {
-    const b = await one<{ agenda_auto: boolean; clima_historias: boolean }>(db, `select agenda_auto, clima_historias from cos_brands where slug = 'fasutofudo'`)
-    expect(b).toEqual({ agenda_auto: false, clima_historias: true })
+  it("marcas de comida: agenda apagada, clima como estaba y feriado prendido (0040: siguen como antes)", async () => {
+    for (const slug of ["sensaciones", "bijutsukan", "fasutofudo"]) {
+      const b = await one<{ agenda_auto: boolean; clima_historias: boolean; historias_feriado: boolean }>(
+        db,
+        `select agenda_auto, clima_historias, historias_feriado from cos_brands where slug = $1`,
+        [slug],
+      )
+      expect(b, slug).toEqual({ agenda_auto: false, clima_historias: true, historias_feriado: true })
+    }
+  })
+
+  it("marca nueva (como Calado): ninguna historia automática hasta prenderla a mano (0040)", async () => {
+    await db.query(`insert into cos_brands (slug, name, color) values ('calado', 'Calado', '#1f2937')`)
+    const b = await one<{ agenda_auto: boolean; clima_historias: boolean; historias_feriado: boolean }>(
+      db,
+      `select agenda_auto, clima_historias, historias_feriado from cos_brands where slug = 'calado'`,
+    )
+    expect(b).toEqual({ agenda_auto: false, clima_historias: false, historias_feriado: false })
   })
 })
 

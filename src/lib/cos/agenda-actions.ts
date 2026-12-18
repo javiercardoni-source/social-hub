@@ -18,8 +18,8 @@ async function marca() {
   return { member, brand, db: createAdminClient() }
 }
 
-export async function cambiarLlaveAgenda(campo: "agenda_auto" | "clima_historias", valor: boolean) {
-  if (!["agenda_auto", "clima_historias"].includes(campo)) throw aviso("Llave inválida")
+export async function cambiarLlaveAgenda(campo: "agenda_auto" | "clima_historias" | "historias_feriado", valor: boolean) {
+  if (!["agenda_auto", "clima_historias", "historias_feriado"].includes(campo)) throw aviso("Llave inválida")
   const { brand, db } = await marca()
   const { error } = await db.from("cos_brands").update({ [campo]: valor }).eq("id", brand.id)
   if (error) throw aviso(`No se pudo guardar: ${error.message}`)
