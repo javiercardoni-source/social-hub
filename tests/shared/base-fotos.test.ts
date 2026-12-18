@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { BASE_MAX_BYTES, carpetaDeLink, elegirTanda, esIdDrive } from "../../shared/cos/base-fotos"
+import { archivoDriveDe, BASE_MAX_BYTES, borradoEnDrive, carpetaDeLink, carpetaDeOrigen, elegirTanda, esIdDrive } from "../../shared/cos/base-fotos"
 
 const f = (id: string, extra: Partial<{ mimeType: string; size: string; createdTime: string; md5Checksum: string }> = {}) => ({
   id,
@@ -101,5 +101,28 @@ describe("esIdDrive", () => {
   })
   it("rechaza vacío, basura o intentos de inyectar en la consulta", () => {
     for (const v of [undefined, "", "corto", "abc' or '1'='1", 42]) expect(esIdDrive(v)).toBe(false)
+  })
+})
+
+describe("regla de la base (00_BASE + Basurero)", () => {
+  it("cada origen va a su subcarpeta; lo desconocido a «otros»", () => {
+    expect(carpetaDeOrigen("manual")).toBe("subido en la app")
+    expect(carpetaDeOrigen("turnos")).toBe("cocina")
+    expect(carpetaDeOrigen("instagram")).toBe("instagram")
+    expect(carpetaDeOrigen("raro")).toBe("otros")
+  })
+
+  it("el archivo de Drive: el propio si vino de la base, si no la copia archivada", () => {
+    expect(archivoDriveDe({ source: "drive", source_external_id: "1AbCdEfGhIjKlMnOp", drive_file_id: null })).toBe("1AbCdEfGhIjKlMnOp")
+    expect(archivoDriveDe({ source: "manual", source_external_id: "manual:x", drive_file_id: "1ZzZzZzZzZzZz" })).toBe("1ZzZzZzZzZzZz")
+    expect(archivoDriveDe({ source: "instagram", source_external_id: "18123", drive_file_id: null })).toBeNull()
+  })
+
+  it("borrado en Drive: no existe, papelera o Basurero; cambiarlo de carpeta no cuenta", () => {
+    const basureros = new Set(["BAS"])
+    expect(borradoEnDrive(null, basureros)).toBe(true)
+    expect(borradoEnDrive({ trashed: true, parents: ["X"] }, basureros)).toBe(true)
+    expect(borradoEnDrive({ trashed: false, parents: ["BAS"] }, basureros)).toBe(true)
+    expect(borradoEnDrive({ trashed: false, parents: ["OTRA"] }, basureros)).toBe(false)
   })
 })

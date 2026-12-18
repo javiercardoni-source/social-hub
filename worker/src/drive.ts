@@ -1,11 +1,16 @@
 /**
  * Google Drive de Content OS (PLAN §8): cuenta javiercardonibetti@gmail.com por OAuth.
- * Permisos: drive.file (escribe lo suyo) + drive.readonly (LEE la base de fotos de cada marca,
- * aunque la haya subido Javier a mano). Lo conecta scripts/drive-conectar.py; acá se usa la
- * llave permanente (refresh token).
+ * Permiso: drive completo (desde el 10-10-2026; antes era drive.file + drive.readonly). Hace
+ * falta para mover al Basurero lo que Javier soltó a mano en la base. Lo conecta
+ * scripts/drive-conectar.py; acá se usa la llave permanente (refresh token).
  *
- * Estructura: Content OS/10_ORIGINALS/<marca>/<AAAA-MM>/…  y  Content OS/00_BASE/<marca>/ (base
- * de fotos por defecto). Nunca se borra ni se mueve nada.
+ * Regla (Javier, 10-10-2026): todo lo que entra vive en la base de la marca, así se puede
+ * limpiar directo desde Drive.
+ *   Content OS/00_BASE/<marca>/<origen>/…  lo que entra (app, cocina, Instagram…) + lo que
+ *                                          Javier suelte a mano
+ *   Content OS/Basurero/<marca>/           lo descartado. NO es la papelera: nada se borra,
+ *                                          se recupera moviéndolo de vuelta.
+ *   Content OS/10_ORIGINALS/…              lo de antes de la regla (drive:sync lo muda a la base)
  */
 import { PermanentError } from "./queue.ts"
 
@@ -14,8 +19,19 @@ const UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
 const FOLDER = "application/vnd.google-apps.folder"
 
 export type Drive = ReturnType<typeof createDrive>
-export type DriveFile = { id: string; name: string; mimeType: string; size?: string; createdTime?: string; md5Checksum?: string }
-const FILE_FIELDS = "id,name,mimeType,size,createdTime,md5Checksum"
+export type DriveFile = {
+  id: string
+  name: string
+  mimeType: string
+  size?: string
+  createdTime?: string
+  md5Checksum?: string
+  parents?: string[]
+  trashed?: boolean
+  appProperties?: Record<string, string>
+}
+const FILE_FIELDS = "id,name,mimeType,size,createdTime,md5Checksum,parents,trashed,appProperties"
+export const BASURERO = "Basurero"
 export const FOLDER_MIME = FOLDER
 
 /** null si faltan las variables: el sistema sigue andando, solo que sin archivar en Drive. */
@@ -170,6 +186,20 @@ function createDrive(cfg: { clientId: string; clientSecret: string; refreshToken
       })
       if (!put.ok) throw new Error(`Drive: falló la subida (${put.status} ${(await put.text()).slice(0, 300)})`)
       return (await put.json()) as { id: string; md5Checksum?: string }
+    },
+
+    /**
+     * Mueve un archivo a otra carpeta (saca todos sus padres actuales). `props` se suma a sus
+     * appProperties (ahí se guarda de dónde vino, para devolverlo). Necesita permiso de escritura
+     * sobre el archivo: con una carpeta ajena compartida como lector, Drive responde 403.
+     */
+    async move(fileId: string, toFolder: string, from: string[], props: Record<string, string | null> = {}): Promise<void> {
+      await call("PATCH", `files/${encodeURIComponent(fileId)}`, {
+        addParents: toFolder,
+        ...(from.length ? { removeParents: from.join(",") } : {}),
+        fields: "id",
+        supportsAllDrives: "true",
+      }, Object.keys(props).length ? { appProperties: props } : {})
     },
 
     async download(fileId: string): Promise<Buffer> {

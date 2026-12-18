@@ -4,7 +4,7 @@
  *
  *   asset:process   bajar → ffprobe → miniatura → versión original → READY → encola clasificar
  *   asset:classify  fotogramas → Claude → etiquetas, calidad, alertas (y bloqueo por consentimiento)
- *   asset:archive   copia el original al Drive (archivo maestro), sin duplicar
+ *   asset:archive   copia el original a la base de la marca en Drive (00_BASE/<marca>/<origen>), sin duplicar
  *   post:draft      la IA escribe el texto y deja el post esperando aprobación
  *   post:redo       rehace con la IA texto/frase (y opcionalmente plantilla o tema) de una subida
  *   post:delete     borra de la red un post publicado (Facebook sí; Instagram si Meta lo permite)
@@ -26,8 +26,9 @@ import { compactVideo, decodeAudio, framesAt, grillaImagen, placaFondo, sceneCut
 import { analyzeGrid, analyzeReference, classify, disenarPieza, recomendarMusica, writeCaption, writeHolidayPhrase, verIngredientes } from "./ai.ts"
 import { asegurarIngredientes } from "./ingredientes.ts"
 import type { Ingredientes } from "../../shared/cos/ingredientes.ts"
-import { driveFromEnv, FOLDER_MIME } from "./drive.ts"
-import { BASE_MIMES, BASE_MAX_BYTES, elegirTanda, esIdDrive, TIPOS, type TipoTanda } from "../../shared/cos/base-fotos.ts"
+import { BASURERO, driveFromEnv, FOLDER_MIME } from "./drive.ts"
+import { driveBaseHandlers } from "./drive-base.ts"
+import { archivoDriveDe, BASE_MIMES, BASE_MAX_BYTES, borradoEnDrive, carpetaDeOrigen, elegirTanda, esIdDrive, TIPOS, type TipoTanda } from "../../shared/cos/base-fotos.ts"
 import { ensureRender, ensureTapa, exists, loadRenderPost, renderReviewed } from "./render.ts"
 import { leerDiseno, normalizarCampos, plantilla, plantillasDe, textoDiseno, type Diseno, type FormatoDiseno } from "../../shared/cos/plantillas.ts"
 import { syncAccount } from "./metrics.ts"
@@ -704,9 +705,9 @@ const archiveAsset: Handler = async (job, { db, log }) => {
   if (!drive) throw new PermanentError("Drive no está configurado en el servidor")
   const assetId = idFrom(job, "asset_id")
   const a = (await must(
-    db.from("cos_assets").select(`${ASSET_COLS}, drive_file_id, created_at, cos_brands(slug)`).eq("id", assetId).single(),
+    db.from("cos_assets").select(`${ASSET_COLS}, drive_file_id, review_status, created_at, cos_brands(slug)`).eq("id", assetId).single(),
     "asset",
-  )) as AssetRow & { drive_file_id: string | null; created_at: string; cos_brands: { slug: string } | null }
+  )) as AssetRow & { drive_file_id: string | null; review_status: string | null; created_at: string; cos_brands: { slug: string } | null }
   if (a.drive_file_id) return
   if (!a.storage_key) throw new PermanentError("el asset no tiene archivo")
 
@@ -715,9 +716,11 @@ const archiveAsset: Handler = async (job, { db, log }) => {
   if (!file) {
     const data = await storageFor(a.storage_driver, db).download(a.storage_key)
     const mime = a.mime ?? "application/octet-stream"
-    const month = a.created_at.slice(0, 7)
+    // Regla de la base: todo lo que entra queda en 00_BASE/<marca>/<origen> (si ya se descartó
+    // antes de llegar a archivarse, directo al Basurero).
+    const slug = a.cos_brands?.slug ?? "sin-marca"
     file = await drive.upload({
-      folderPath: ["10_ORIGINALS", a.cos_brands?.slug ?? "sin-marca", month],
+      folderPath: a.review_status === "discarded" ? [BASURERO, slug] : ["00_BASE", slug, carpetaDeOrigen(a.source)],
       name: `${a.created_at.slice(0, 10)}_${a.id.slice(0, 8)}.${EXT[mime] ?? "bin"}`,
       mime,
       data,
@@ -1430,13 +1433,20 @@ async function setBaseEstado(db: SupabaseClient, brandId: string, estado: Record
   await db.from("cos_brands").update({ base_estado: { at: new Date().toISOString(), ...estado } }).eq("id", brandId)
 }
 
+/** Cuántos chequeos de "¿lo borró en Drive?" por corrida, como mucho (cada uno es una llamada). */
+const MAX_CHEQUEOS_BORRADO = 100
+
 /**
  * Recorre la base de fotos de la marca y encola la próxima tanda (los más nuevos primero).
- * Solo lee: nunca mueve ni borra nada en Drive.
+ * Siempre incluye Content OS/00_BASE/<marca>, además de las carpetas que se sumen.
+ * De paso descarta del Archivo lo que Javier borró en Drive (papelera o Basurero). No mueve
+ * ni borra nada en Drive: eso es drive:ubicar, solo cuando se descarta desde la app.
+ * `auto` (lo pide drive:sync cada hora): tanda chica, y no pisa el estado si no trajo nada.
  */
 const scanDrive: Handler = async (job, { db, queue, log }) => {
   const brandId = idFrom(job, "brand_id")
   const limite = Math.min(200, Math.max(1, Number(job.payload.limite) || 50))
+  const auto = job.payload.auto === true
   const tipo: TipoTanda = TIPOS.includes(job.payload.tipo as TipoTanda) ? (job.payload.tipo as TipoTanda) : "todo"
   const drive = driveFromEnv()
   if (!drive) throw new PermanentError("Drive no está conectado en el servidor")
@@ -1464,16 +1474,17 @@ const scanDrive: Handler = async (job, { db, queue, log }) => {
       const m = await drive.meta(b.base_folder_id)
       if (m.mimeType !== FOLDER_MIME) throw new PermanentError("el link no es de una carpeta")
       carpetas.push({ id: b.base_folder_id, name: m.name })
-    } else {
-      carpetas.push({ id: await drive.path(["00_BASE", b.slug]), name: `Content OS/00_BASE/${b.slug}` })
     }
+    // La base propia va siempre: ahí cae todo lo que entra y lo que Javier suelte a mano.
+    const propia = await drive.path(["00_BASE", b.slug])
+    if (!carpetas.some((c) => c.id === propia)) carpetas.push({ id: propia, name: `Content OS/00_BASE/${b.slug}` })
     if (!lista.length) await db.from("cos_brands").update({ base_folder_id: carpetas[0].id, base_folder_name: carpetas[0].name }).eq("id", brandId)
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     const permiso = /403|404|insufficient|scope/i.test(msg)
     await setBaseEstado(db, brandId, {
       error: permiso
-        ? `No puedo ver una de las carpetas (${msg.slice(0, 80)}). Compartila con javiercardonibetti@gmail.com (lector alcanza).`
+        ? `No puedo ver una de las carpetas (${msg.slice(0, 80)}). Compartila con javiercardonibetti@gmail.com (como editor, para que lo descartado pueda ir al Basurero).`
         : `No pude abrir la carpeta: ${msg.slice(0, 200)}`,
     })
     log("base de fotos: no se pudo abrir la carpeta", { brand: brandId, error: msg })
@@ -1494,21 +1505,48 @@ const scanDrive: Handler = async (job, { db, queue, log }) => {
     throw e
   }
   const archivos = [...porId.values()]
-  // Ya traídos (paginado: pueden ser miles) y en camino (trabajos en la cola).
+  // Ya traídos (paginado: pueden ser miles) y en camino (trabajos en la cola). También cuenta como
+  // traído lo que el sistema mismo archivó en la base (ya es material de la app: no se duplica).
   const ya = new Set<string>()
   const md5Traidos = new Set<string>()
+  const pendientes: { id: string; fileId: string }[] = []
   for (let from = 0; ; from += 1000) {
     const { data } = await db
       .from("cos_assets")
-      .select("source, source_external_id, origin_md5")
+      .select("id, source, source_external_id, origin_md5, drive_file_id, review_status")
       .eq("brand_id", brandId)
-      .or("source.eq.drive,origin_md5.not.is.null")
+      .or("source.eq.drive,origin_md5.not.is.null,drive_file_id.not.is.null")
       .range(from, from + 999)
     for (const r of data ?? []) {
-      if (r.source === "drive" && r.source_external_id) ya.add(r.source_external_id)
+      const fileId = archivoDriveDe(r)
+      if (fileId) ya.add(fileId)
       if (r.origin_md5) md5Traidos.add(r.origin_md5)
+      if (fileId && r.review_status === "pending") pendientes.push({ id: r.id, fileId })
     }
     if (!data || data.length < 1000) break
+  }
+  for (const f of archivos) if (f.appProperties?.cos_asset_id) ya.add(f.id)
+
+  // Lo que Javier borró en Drive sale del Archivo. Solo lo pendiente de revisar: lo ya usado
+  // tiene borradores o posts y no se toca desde acá.
+  const faltan = pendientes.filter((p) => !porId.has(p.fileId)).slice(0, MAX_CHEQUEOS_BORRADO)
+  if (faltan.length) {
+    const basureros = new Set([await drive.path([BASURERO, b.slug])])
+    const borrados: string[] = []
+    for (const p of faltan) {
+      let m: Awaited<ReturnType<typeof drive.meta>> | null
+      try {
+        m = await drive.meta(p.fileId)
+      } catch (e) {
+        if (!(e instanceof PermanentError)) throw e
+        m = null // 404 o sin acceso: ya no está
+      }
+      if (borradoEnDrive(m, basureros)) borrados.push(p.id)
+    }
+    if (borrados.length) {
+      await db.from("cos_assets").update({ review_status: "discarded", status: "ARCHIVED" }).in("id", borrados).eq("review_status", "pending")
+      log("base de fotos: descartado lo que se borró en Drive", { brand: brandId, descartados: borrados.length })
+    }
   }
   const { data: cola } = await db
     .from("cos_jobs")
@@ -1516,6 +1554,8 @@ const scanDrive: Handler = async (job, { db, queue, log }) => {
     .eq("type", "archive:import-drive-file")
     .in("status", ["queued", "running"])
   const enCamino = new Set((cola ?? []).map((j) => (j.payload as { file_id?: string }).file_id).filter(Boolean) as string[])
+  // La tanda automática no se suma si la marca todavía tiene una en camino (de a poco).
+  if (auto && (cola ?? []).some((j) => (j.payload as { brand_id?: string }).brand_id === brandId)) return
 
   const t = elegirTanda(archivos, ya, enCamino, limite, tipo, md5Traidos)
   // La tanda nueva arranca después de la última ya programada (de cualquier marca).
@@ -1528,8 +1568,10 @@ const scanDrive: Handler = async (job, { db, queue, log }) => {
       { runAt: new Date(at), dedupeKey: `import-drive:${f.id}` },
     )
   }
+  if (auto && !t.elegidos.length) return // nada nuevo: queda a la vista la última tanda pedida
   await setBaseEstado(db, brandId, {
     error: null,
+    auto,
     pedidos: t.elegidos.length,
     tipo,
     total: t.total,
@@ -2279,4 +2321,5 @@ export const handlers: Record<string, Handler> = {
   ...pushHandlers,
   ...musicaActualizarHandlers,
   ...ingredientesRevisarHandlers,
+  ...driveBaseHandlers,
 }

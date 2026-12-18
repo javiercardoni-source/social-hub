@@ -112,3 +112,38 @@ export function carpetaDeLink(link: string): string | null {
 export function esIdDrive(v: unknown): v is string {
   return typeof v === "string" && /^[A-Za-z0-9_-]{10,200}$/.test(v)
 }
+
+// ── Regla de la base (Javier, 10-10-2026) ────────────────────────────────────
+// Todo lo que entra vive en Content OS/00_BASE/<marca>/<origen>, así se limpia directo desde
+// Drive; lo descartado va a Content OS/Basurero/<marca> (no a la papelera: nada se borra).
+
+/** Subcarpeta de la base según por dónde entró el material. */
+const CARPETA_ORIGEN: Record<string, string> = {
+  manual: "subido en la app",
+  turnos: "cocina",
+  instagram: "instagram",
+  archivo: "carpetas del Mac",
+  sistema: "generado por el sistema",
+}
+export function carpetaDeOrigen(source: string): string {
+  return CARPETA_ORIGEN[source] ?? "otros"
+}
+
+/**
+ * El archivo de Drive que representa al material: lo traído de la base es el suyo propio; lo
+ * demás, la copia que archivó el sistema (null si todavía no se archivó).
+ */
+export function archivoDriveDe(a: { source: string; source_external_id: string | null; drive_file_id: string | null }): string | null {
+  if (a.source === "drive") return esIdDrive(a.source_external_id) ? a.source_external_id : null
+  return a.drive_file_id
+}
+
+/**
+ * ¿Javier lo sacó de la base desde Drive? Sí si ya no existe (null), está en la papelera o lo
+ * movió al Basurero a mano. Si solo lo cambió de carpeta, no: sigue siendo material válido.
+ */
+export function borradoEnDrive(f: { trashed?: boolean; parents?: string[] } | null, basureros: Set<string>): boolean {
+  if (!f) return true
+  if (f.trashed) return true
+  return (f.parents ?? []).some((p) => basureros.has(p))
+}

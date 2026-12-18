@@ -210,6 +210,9 @@ function agendaClock() {
   void pedir("ingredientes:revisar", {}, `ingredientes:revisar:${hora}`)
   // Historias automáticas (clima, feriado): se aprueban solas en cuanto su pieza está lista (worker/src/agenda.ts).
   void pedir("historias:auto", {}, `historias:auto:${hora}`)
+  // Base en Drive (worker/src/drive-base.ts): muda lo viejo de 10_ORIGINALS y trae una tanda chica
+  // de cada base al Archivo (de paso, lo borrado en Drive sale del Archivo).
+  void pedir("drive:sync", {}, `drive:sync:${hora}`)
   if (hora % 3 === 0) void pedir("clima:stories", {}, `clima:stories:${hora}`)
   if (horaBA === 5) {
     void pedir("agenda:context", {}, `agenda:context:${dia}`)
@@ -221,6 +224,8 @@ function agendaClock() {
     void pedir("taste:suggest", {}, `taste:suggest:${dia}`)
   }
 }
+// Al arrancar, la base en Drive no espera a la próxima hora (misma clave que la del reloj).
+void queue.enqueue("drive:sync", {}, { dedupeKey: `drive:sync:${Math.floor(Date.now() / 3600_000)}` }).catch(() => {})
 // Al arrancar: contexto y modelo si nunca se hicieron (una sola vez por día).
 void queue.enqueue("agenda:context", {}, { dedupeKey: `agenda:context:boot:${Math.floor(Date.now() / 86_400_000)}` }).catch(() => {})
 // Primer tic al comienzo de la próxima hora; después, cada hora.
