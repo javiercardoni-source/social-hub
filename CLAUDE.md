@@ -34,8 +34,14 @@ el plan.
   `BASE_AUTO_POR_HORA`, default 5 por marca). Si se borra en Drive, sale del Archivo. Si se
   descarta en la app, el archivo se **mueve** a `Content OS/Basurero/<marca>` (nunca a la
   papelera) y vuelve si se recupera. Código: `worker/src/drive-base.ts`.
-- **Marcas activas:** Sensaciones de Oriente, Bijutsukan, FasutoFudo. (StohrBurgers está
-  dada de baja.) **Marca de prueba: FasutoFudo.**
+- **Marcas activas:** Sensaciones de Oriente, Bijutsukan, FasutoFudo (las tres de comida) y
+  **Calado** (`calado`, tienda de rejillas y deco, desde el 18-12-2026; su página usa
+  `META_PAGE_TOKEN_CALADO`). (StohrBurgers está dada de baja.) **Marca de prueba: FasutoFudo.**
+- **🎉 Historias automáticas, llave por marca (0040, 18-12-2026):** las de feriado
+  (`cos_brands.historias_feriado`) y las de clima (`clima_historias`) se prenden por marca en
+  Marca → Agenda, y salen solas (`cos_settings.historias_auto`). Feriado prendido solo en las
+  tres de comida: Calado no saluda en Navidad ni anuncia reservas. **Toda marca nueva arranca
+  con las dos apagadas.** Con la llave apagada, `historias:auto` tampoco aprueba lo ya armado.
 - **Maqueta visual aprobada como base:** https://claude.ai/artifact/HwXuKvr4sYAPSp7ZSP1Ytk
 
 ## 🧠 Regla: qué modelo de IA usar (decidido por Javier el 26-09-2026)
