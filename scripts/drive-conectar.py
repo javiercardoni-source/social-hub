@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Autoriza Content OS en Google Drive (una sola vez) y arma su carpeta propia.
 
-Permisos: drive.file (escribe solo en lo suyo) + drive.readonly (lee la "base de fotos" de
-cada marca, aunque la hayas subido a mano). Nunca mueve ni borra nada tuyo.
-Se vuelve a correr si se revoca el acceso desde myaccount.google.com.
+Permiso: drive completo (desde el 10-10-2026). Hace falta para la regla de la base: lo que
+descartás en la app se MUEVE a Content OS/Basurero/<marca>, aunque lo hayas soltado a mano en
+la base. Nunca borra nada ni manda a la papelera.
+Se vuelve a correr si se revoca el acceso desde myaccount.google.com, o para pasar al permiso
+completo (después hay que cargar la llave nueva en el servidor: GOOGLE_DRIVE_REFRESH_TOKEN).
 """
 import base64
 import hashlib
@@ -23,10 +25,10 @@ CLIENTE = os.path.join(CRED_DIR, "google-drive-oauth-client.json")
 DESTINO = os.path.join(CRED_DIR, "google-drive-content-os.json")
 CUENTA = "javiercardonibetti@gmail.com"
 COMPARTIR_CON = "javiercardoni@gmail.com"
-SCOPE = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly"
+SCOPE = "https://www.googleapis.com/auth/drive"
 PUERTO = 8765
 MARCAS = ["fasutofudo", "bijutsukan", "sensaciones"]
-ESTRUCTURA = ["00_BASE", "10_ORIGINALS", "20_GENERATED", "50_PUBLISHED_EXPORTS", "90_ARCHIVE", "_backups"]
+ESTRUCTURA = ["00_BASE", "10_ORIGINALS", "20_GENERATED", "50_PUBLISHED_EXPORTS", "90_ARCHIVE", "Basurero", "_backups"]
 
 
 def post(url, data):
@@ -119,8 +121,8 @@ def main():
     if "refresh_token" not in tok:
         sys.exit("✗ Google no devolvió la llave permanente. Revocá el acceso en myaccount.google.com y volvé a correrlo.")
     access = tok["access_token"]
-    if "drive.readonly" not in tok.get("scope", ""):
-        sys.exit("✗ Falta el permiso de ver los archivos de Drive (quedó destildado). Volvé a correrlo y dejá tildadas todas las casillas.")
+    if SCOPE not in tok.get("scope", "").split():
+        sys.exit("✗ Falta el permiso completo de Drive (quedó destildado). Volvé a correrlo y dejá tildadas todas las casillas.")
 
     about = drive("GET", "about", access, fields="user(emailAddress),storageQuota")
     email = about["user"]["emailAddress"]
@@ -132,7 +134,7 @@ def main():
     ids = {"root": raiz}
     for sub in ESTRUCTURA:
         ids[sub] = carpeta(access, sub, raiz)
-        if sub in ("00_BASE", "10_ORIGINALS", "20_GENERATED", "50_PUBLISHED_EXPORTS"):
+        if sub in ("00_BASE", "10_ORIGINALS", "20_GENERATED", "50_PUBLISHED_EXPORTS", "Basurero"):
             for m in MARCAS:
                 ids[f"{sub}/{m}"] = carpeta(access, m, ids[sub])
 
@@ -161,7 +163,8 @@ def main():
     print(f"  Marcas: {', '.join(MARCAS)}")
     print(f"  Compartida con {COMPARTIR_CON} (editor): la ves en «Compartido conmigo»")
     print(f"  Base de fotos por marca: Content OS/00_BASE/<marca> (o compartí tu carpeta con {CUENTA})")
-    print(f"\n✓ Guardado en {DESTINO}\n  Avisale a Daniela que ya está.")
+    print(f"\n✓ Guardado en {DESTINO}")
+    print("  Falta cargar la llave nueva en el servidor (GOOGLE_DRIVE_REFRESH_TOKEN). Avisale a Daniela que ya está.")
 
 
 if __name__ == "__main__":

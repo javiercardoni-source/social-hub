@@ -28,6 +28,12 @@ tocar cualquier cosa de Content OS. El paquete original de especificaciones est�
 `docs/content-os-spec-v2/` y queda solo como referencia de intención: donde difiere, manda
 el plan.
 
+- **📂 Regla de la base en Drive (Javier, 10-10-2026):** todo lo que entra (app, cocina,
+  Instagram…) se guarda en `Content OS/00_BASE/<marca>/<origen>`, así Javier limpia directo
+  desde Drive. Lo de la base pasa solo al Archivo, de a poco (`drive:sync` cada hora,
+  `BASE_AUTO_POR_HORA`, default 5 por marca). Si se borra en Drive, sale del Archivo. Si se
+  descarta en la app, el archivo se **mueve** a `Content OS/Basurero/<marca>` (nunca a la
+  papelera) y vuelve si se recupera. Código: `worker/src/drive-base.ts`.
 - **Marcas activas:** Sensaciones de Oriente, Bijutsukan, FasutoFudo. (StohrBurgers está
   dada de baja.) **Marca de prueba: FasutoFudo.**
 - **Maqueta visual aprobada como base:** https://claude.ai/artifact/HwXuKvr4sYAPSp7ZSP1Ytk
