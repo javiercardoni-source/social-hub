@@ -200,7 +200,7 @@ export function TraerMaterial(props: {
             value={links}
             onChange={(ev) => setLinks(ev.target.value)}
             rows={3}
-            placeholder={"Pegá uno o varios links de carpetas de Drive (uno por línea).\nTienen que estar compartidas con javiercardonibetti@gmail.com (lector alcanza)."}
+            placeholder={"Pegá uno o varios links de carpetas de Drive (uno por línea).\nCompartilas con javiercardonibetti@gmail.com como editor: así lo que descartes se mueve al Basurero (como lector solo se lee)."}
             className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary/40"
           />
           <div className="flex flex-wrap gap-2">

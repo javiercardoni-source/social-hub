@@ -320,6 +320,7 @@ export async function rechazarPost(postId: string, motivos: string[] = [], nota 
   if (error) throw aviso(`No se pudo rechazar: ${error.message}`)
   if (assetId && motivos.some((m) => (MOTIVOS_DE_MATERIAL as string[]).includes(m))) {
     await db.from("cos_assets").update({ review_status: "discarded", status: "ARCHIVED" }).eq("id", assetId)
+    await ubicarEnDrive(db, [assetId])
   }
   await db.from("cos_audit_log").insert({ event: "post:rechazado", entity_type: "post", entity_id: postId, actor: member.email ?? member.userId, details_json: { motivos, nota, posts: ids.length } })
 
@@ -571,17 +572,33 @@ export async function confirmarPermiso(assetId: string, usar = true) {
   revalidatePath("/aprobaciones")
 }
 
+/**
+ * Regla de la base (10-10-2026): lo descartado va al Basurero de Drive y lo recuperado vuelve a
+ * su carpeta. Lo mueve el worker (drive:ubicar), que mira el estado al correr. Si no se puede
+ * pedir, el descarte en la app vale igual: solo queda el archivo donde estaba.
+ */
+async function ubicarEnDrive(db: ReturnType<typeof createAdminClient>, ids: string[]) {
+  for (let i = 0; i < ids.length; i += 20) {
+    await Promise.all(
+      ids.slice(i, i + 20).map((id) =>
+        db.rpc("cos_enqueue_job", { p_type: "drive:ubicar", p_payload: { asset_id: id }, p_dedupe_key: `drive-ubicar:${id}` }),
+      ),
+    )
+  }
+}
+
 export async function descartarDelArchivo(assetId: string) {
   await requireMember("editor")
   const db = createAdminClient()
   const { error } = await db.from("cos_assets").update({ review_status: "discarded", status: "ARCHIVED" }).eq("id", assetId).not("review_status", "is", null)
   if (error) throw aviso(`No se pudo descartar: ${error.message}`)
+  await ubicarEnDrive(db, [assetId])
   revalidatePath("/media")
 }
 
 const UUID = /^[0-9a-f-]{36}$/
 
-/** Descarta varias del Archivo de una vez (selección con tilde). No toca Drive ni Instagram. */
+/** Descarta varias del Archivo de una vez (selección con tilde). En Drive van al Basurero; Instagram no se toca. */
 export async function descartarVarios(assetIds: string[]) {
   await requireMember("editor")
   const ids = [...new Set(assetIds)].filter((id) => UUID.test(id))
@@ -589,14 +606,16 @@ export async function descartarVarios(assetIds: string[]) {
   if (ids.length > 500) throw aviso("Son demasiadas de una vez: descartá hasta 500")
   const db = createAdminClient()
   // Solo material de archivo sin usar: lo ya elegido (con borradores) no se toca desde acá.
-  const { error, count } = await db
+  const { data, error } = await db
     .from("cos_assets")
-    .update({ review_status: "discarded", status: "ARCHIVED" }, { count: "exact" })
+    .update({ review_status: "discarded", status: "ARCHIVED" })
     .in("id", ids)
     .eq("review_status", "pending")
+    .select("id")
   if (error) throw aviso(`No se pudieron descartar: ${error.message}`)
+  await ubicarEnDrive(db, (data ?? []).map((a) => a.id as string))
   revalidatePath("/media")
-  return { descartados: count ?? 0 }
+  return { descartados: data?.length ?? 0 }
 }
 
 /** Devuelve al Archivo lo descartado por error. Si no se había llegado a analizar, se analiza. */
@@ -627,6 +646,7 @@ export async function recuperarVarios(assetIds: string[]) {
       })
     }
   }
+  await ubicarEnDrive(db, (data ?? []).map((a) => a.id as string))
   revalidatePath("/media")
   return { recuperados: data?.length ?? 0 }
 }
