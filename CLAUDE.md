@@ -36,7 +36,10 @@ el plan.
   papelera) y vuelve si se recupera. Código: `worker/src/drive-base.ts`.
 - **Marcas activas:** Sensaciones de Oriente, Bijutsukan, FasutoFudo (las tres de comida) y
   **Calado** (`calado`, tienda de rejillas y deco, desde el 18-12-2026; su página usa
-  `META_PAGE_TOKEN_CALADO`). (StohrBurgers está dada de baja.) **Marca de prueba: FasutoFudo.**
+  `META_PAGE_TOKEN_CALADO`) y **Brother Studio** (`brotherstudio`, el estudio de webs y sistemas, desde el
+  23-12-2026; página «Brother Studio» e Instagram @brotherstudio.pro con
+  `META_PAGE_TOKEN_BROTHERSTUDIO`; no es de comida: sin historias de feriado ni de clima, y sin
+  agenda automática). (StohrBurgers está dada de baja.) **Marca de prueba: FasutoFudo.**
 - **🎉 Historias automáticas, llave por marca (0040, 18-12-2026):** las de feriado
   (`cos_brands.historias_feriado`) y las de clima (`clima_historias`) se prenden por marca en
   Marca → Agenda, y salen solas (`cos_settings.historias_auto`). Feriado prendido solo en las
